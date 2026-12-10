@@ -28,6 +28,7 @@ export interface InstanceRecord {
   resumeToken?: string;
   waitingFor?: FlowResult["waitingFor"];
   error?: string; // persisted error message for failed flows
+  outputs?: Record<string, unknown>; // the flow's declared outputs, resolved when the run completed
   createdAt: string;
   updatedAt: string;
 }

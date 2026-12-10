@@ -484,6 +484,28 @@ responsible for producing that payload — the flow definition itself stays
 trigger-agnostic. Schedules live in their own records, not in the flow (see
 [Scheduling](#scheduling)).
 
+### Declared outputs
+
+A flow can name the values that are its result in a top-level `outputs` block,
+each a state path, bare or as a template:
+
+```json
+"outputs": {
+  "reference": "order.reference",
+  "materials": "{{ order.items[*].material }}"
+}
+```
+
+A finished run returns them as `outputs`, before `state`, and keeps them on its
+record. When a run is too big to return whole, its summary still carries them:
+whole up to 8,000 characters, as an outline readable by path
+(`outputs.<name>`) past that. A path that resolves to nothing gives `null`. The
+validator rejects a path that does not start at `inputs`, `env` or a node's
+`output` key, and a name that a path cannot address: one that does not start
+with a letter or underscore, or has anything but letters, digits, `_` and `-`
+(`__proto__` is reserved). A run that fails has them too, with `null` for values its steps
+never produced; paused and cancelled runs have none.
+
 ---
 
 ## Scheduling
@@ -574,7 +596,7 @@ Every flow run gets a unique `instanceId`. The runner persists state after every
 
 **Cancelling a run.** `flow_cancel { instanceId }`, or `POST /flows/runs/:instanceId/cancel` on the flow server (optional body `{ "reason": "..." }`), stops a run that has not finished. A run executing in the process stops on the step it is on: an agent step's `openclaw agent` process gets SIGTERM, on which the CLI aborts its turn in the gateway; an exec step's command is stopped with its whole process group; http and ai steps are aborted; a custom step gets `ctx.abortSignal` and is abandoned if it ignores it. The run ends with status `cancelled`, the interrupted step's trace entry too, and nothing after it runs. A run paused at an approval gate, or left `running` by a restart, is marked cancelled and its approval dropped; a runner in another process that still holds a run stops before its next step. The route answers 404 (`run_not_found`) for an unknown run and 409 (`run_finished`) for a finished one. Each attempt of a step is stopped the same way when it times out, before any retry starts; an agent step with no `timeout` gets 120 s per attempt.
 
-**Reading runs.** `flow_status` lists runs newest first, 20 per page (`limit`, then `cursor` from the previous page). One run comes back whole when it is small, and otherwise as a summary: status, error, each state key with its size, and the trace without outputs. Read any single value with `path`, e.g. `state.leads` or `trace.3.output`; arrays and long strings come back a page at a time (`offset`, `limit`). `flow_run` and `flow_resume` return the same summary when a run is too large to read in one tool result. The same functions (`listRuns`, `summarizeRun`, `readRunValue`, `sweepRuns`) are exported for other hosts. With JSON storage, a small summary of each run is kept in `flow-state/_index/`, so a list reads a few hundred bytes per run instead of parsing every record; an entry older than its record is ignored, and the daily sweep fills in missing ones.
+**Reading runs.** `flow_status` lists runs newest first, 20 per page (`limit`, then `cursor` from the previous page). One run comes back whole when it is small, and otherwise as a summary: status, the flow's [declared outputs](#declared-outputs), error, each state key with its size, and the trace without each step's output. Read any single value with `path`, e.g. `state.leads` or `trace.3.output`; arrays and long strings come back a page at a time (`offset`, `limit`). `flow_run` and `flow_resume` return the same summary when a run is too large to read in one tool result. The same functions (`listRuns`, `summarizeRun`, `readRunValue`, `sweepRuns`) are exported for other hosts. With JSON storage, a small summary of each run is kept in `flow-state/_index/`, so a list reads a few hundred bytes per run instead of parsing every record; an entry older than its record is ignored, and the daily sweep fills in missing ones.
 
 ### SQLite and PostgreSQL
 
