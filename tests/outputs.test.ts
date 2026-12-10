@@ -4,6 +4,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 
+import plugin from "../src/plugin/index.js";
 import { FlowRunner, readRunValue, runView, validateFlow } from "../src/index.js";
 import type { FlowDefinition, PluginConfig, RunSummary } from "../src/index.js";
 
@@ -85,19 +86,21 @@ describe("declared outputs: a completed run", () => {
     assert.deepEqual(resumed.outputs, { reference: "PO-1042" });
   });
 
-  it("are not set on a failed run, or on a flow that declares none", async () => {
+  it("keeps what a failed run produced before the failure, null for the rest", async () => {
     const runner = new FlowRunner(cfg);
     const failing: FlowDefinition = {
       flow: "outputs-failed",
-      outputs: { reference: "order.reference" },
-      nodes: [extract, { name: "boom", do: "code" as const, run: "throw new Error('no')" }],
+      outputs: { reference: "order.reference", sent: "send.id" },
+      nodes: [extract, { name: "boom", do: "code" as const, run: "throw new Error('no')" }, { name: "after", do: "code" as const, run: "'x'", output: "send" }],
     };
     const failed = await runner.run(failing, {});
     assert.equal(failed.status, "failed");
-    assert.equal("outputs" in failed, false);
-    assert.equal(runner.getStore().get(failed.instanceId)!.outputs, undefined);
+    assert.deepEqual(failed.outputs, { reference: "PO-1042", sent: null });
+    assert.deepEqual(runner.getStore().get(failed.instanceId)!.outputs, { reference: "PO-1042", sent: null });
+  });
 
-    const plain = await runner.run({ flow: "outputs-none", nodes: [extract] }, {});
+  it("are not set on a flow that declares none", async () => {
+    const plain = await new FlowRunner(cfg).run({ flow: "outputs-none", nodes: [extract] }, {});
     assert.equal("outputs" in plain, false);
   });
 });
@@ -175,5 +178,52 @@ describe("declared outputs: validation", () => {
     assert.equal(result.status, "failed");
     assert.match(result.error ?? "", /Validation failed/);
     assert.deepEqual(result.trace, []);
+  });
+});
+
+// ---- Authoring tools ----------------------------------------------------------------
+
+type ToolResult = { content: Array<{ type: string; text: string }> };
+type Tool = { name: string; execute: (id: string, params: Record<string, unknown>) => Promise<ToolResult> };
+type Def = Tool | ((ctx?: { sessionKey?: string }) => Tool);
+
+function tools() {
+  const workspace = path.join(tmpDir, "ws");
+  fs.mkdirSync(workspace, { recursive: true });
+  const defs = new Map<string, Def>();
+  plugin.register({
+    registerTool: (def: Def, opts?: { name?: string }) => defs.set((typeof def === "function" ? opts?.name : def.name)!, def),
+    registerHook: () => {},
+    config: { workspace, plugins: { entries: { clawflow: { config: { stateDir: path.join(workspace, "state"), memoryDir: path.join(workspace, "memory") } } } } },
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+  } as never);
+  const tool = (name: string): Tool => {
+    const def = defs.get(name)!;
+    return typeof def === "function" ? def() : def;
+  };
+  return { tool, file: (name: string) => path.join(workspace, "flows", `${name}.json`) };
+}
+
+describe("declared outputs: authoring tools", () => {
+  it("flow_create saves the outputs it is given", async () => {
+    const { tool, file } = tools();
+    await tool("flow_create").execute("1", { file: "created", flow: "created", outputs: { reference: "order.reference" }, nodes: [extract] });
+    assert.deepEqual(JSON.parse(fs.readFileSync(file("created"), "utf8")).outputs, { reference: "order.reference" });
+  });
+
+  it("flow_create refuses outputs that point at nothing", async () => {
+    const { tool, file } = tools();
+    const res = await tool("flow_create").execute("1", { file: "refused", flow: "refused", outputs: { total: "invoice.total" }, nodes: [extract] });
+    assert.match(res.content[0].text, /Validation failed/);
+    assert.equal(fs.existsSync(file("refused")), false);
+  });
+
+  it("flow_edit sets and removes outputs", async () => {
+    const { tool, file } = tools();
+    await tool("flow_create").execute("1", { file: "edited", flow: "edited", nodes: [extract] });
+    await tool("flow_edit").execute("2", { file: "edited", action: "set", fields: { outputs: { reference: "order.reference" } } });
+    assert.deepEqual(JSON.parse(fs.readFileSync(file("edited"), "utf8")).outputs, { reference: "order.reference" });
+    await tool("flow_edit").execute("3", { file: "edited", action: "set", fields: { outputs: null } });
+    assert.equal("outputs" in JSON.parse(fs.readFileSync(file("edited"), "utf8")), false);
   });
 });

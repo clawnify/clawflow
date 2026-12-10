@@ -114,13 +114,15 @@ Each entry is a path into flow state, bare or as a template:
 
 Rules:
 
-- A completed run returns them as `outputs`, before `state`. When the run is too
+- A finished run returns them as `outputs`, before `state`. When the run is too
   big to return whole, its summary still carries them, whole up to 8,000
   characters and as an outline you can read by path (`outputs.<name>`) past that.
 - A path that resolves to nothing gives `null`, so a missing value shows as missing.
 - Each path must start at `inputs`, `env` or a node's `output` key; the validator
   rejects anything else at load time.
-- Failed, paused and cancelled runs have no `outputs`.
+- A failed run has them too, with `null` for what its steps never produced, so
+  what was done before the failure can still be read. Paused and cancelled runs
+  have none.
 - Declare the values themselves, not whole intermediate states: the point is
   that whoever reads the run sees the result without opening `state`.
 

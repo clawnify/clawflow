@@ -544,12 +544,18 @@ export class FlowRunner {
         const cancelled = await this.cancelledOnRecord(instanceId);
         if (cancelled) return this.endCancelled(flow, state, instanceId, trace, cancelled);
         const error = `Node "${node.name}": ${message}`;
-        await this.store.update(instanceId, { status: "failed", state, trace, error, running: undefined });
+        // What the steps before the failure produced is still a fact worth reading.
+        const outputs = flow.outputs ? this.resolveOutputs(flow.outputs, state) : undefined;
+        await this.store.update(instanceId, {
+          status: "failed", state, trace, error, running: undefined,
+          ...(outputs ? { outputs } : {}),
+        });
         return {
           ok: false,
           status: "failed",
           flowName: flow.flow,
           instanceId,
+          ...(outputs ? { outputs } : {}),
           state,
           trace,
           error,

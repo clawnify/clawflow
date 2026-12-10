@@ -496,12 +496,13 @@ each a state path, bare or as a template:
 }
 ```
 
-A completed run returns them as `outputs`, before `state`, and keeps them on its
+A finished run returns them as `outputs`, before `state`, and keeps them on its
 record. When a run is too big to return whole, its summary still carries them:
 whole up to 8,000 characters, as an outline readable by path
 (`outputs.<name>`) past that. A path that resolves to nothing gives `null`. The
 validator rejects a path that does not start at `inputs`, `env` or a node's
-`output` key. Failed, paused and cancelled runs have no `outputs`.
+`output` key. A run that fails has them too, with `null` for values its steps
+never produced; paused and cancelled runs have none.
 
 ---
 

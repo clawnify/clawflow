@@ -24,7 +24,7 @@ export interface FlowDefinition {
   /**
    * Declared outputs: the values that are the flow's result, by name. Each is a
    * path into flow state, written bare ("order.reference") or as a template
-   * ("{{ items[*].material }}"). Resolved when the run completes and returned as
+   * ("{{ items[*].material }}"). Resolved when the run completes or fails and returned as
    * `outputs` on the result, ahead of `state`, and kept whole in a run's summary
    * up to a size limit, so a caller that sees only a summary or the start of a
    * result still gets the values. A path that resolves to nothing gives null.
@@ -451,7 +451,7 @@ export interface FlowResult {
   status: FlowStatus;
   flowName: string;
   instanceId: string; // stable ID for this run
-  /** The flow's declared outputs, resolved. Set only when a run completes and its flow declares outputs. */
+  /** The flow's declared outputs, resolved. Set when a run completes or fails and its flow declares outputs. */
   outputs?: Record<string, unknown>;
   state: FlowState;
   trace: TraceEntry[];

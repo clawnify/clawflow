@@ -372,6 +372,12 @@ All nodes require "name" and "do". Templates: {{ outputKey.field }}.`,
             description:
               'Declared inputs the flow expects. Map of name → { type?, required?, description?, default? }. Optional: when omitted, the flow accepts any payload. When present, required inputs are enforced before any node runs.',
           },
+          outputs: {
+            type: "object",
+            additionalProperties: { type: "string" },
+            description:
+              'Declared outputs: the values that are the flow\'s result. Map of name → state path, bare or as a template, e.g. { "reference": "order.reference", "materials": "{{ order.items[*].material }}" }. A finished run returns them as "outputs", ahead of state.',
+          },
           env: {
             type: "object",
             additionalProperties: true,
@@ -392,6 +398,7 @@ All nodes require "name" and "do". Templates: {{ outputKey.field }}.`,
           description?: string;
           nodes: FlowNode[];
           inputs?: FlowDefinition["inputs"];
+          outputs?: FlowDefinition["outputs"];
           env?: Record<string, string | null>;
           version?: string;
         },
@@ -428,6 +435,7 @@ All nodes require "name" and "do". Templates: {{ outputKey.field }}.`,
           ...(params.version && { version: params.version }),
           ...(params.description && { description: params.description }),
           ...(params.inputs && { inputs: params.inputs }),
+          ...(params.outputs && { outputs: params.outputs }),
           ...(params.env && { env: params.env }),
           nodes: params.nodes,
         };
@@ -664,7 +672,7 @@ State model:
   use object-style input: { "payload": "inputs.payload", "email": "inputs.email_to" }
   or access via state.inputs.field inside the code.
   Declared outputs: a top-level "outputs": { "reference": "order.reference" } names the values
-  that are the flow's result (each a state path, bare or "{{ ... }}"). A completed run returns
+  that are the flow's result (each a state path, bare or "{{ ... }}"). A completed or failed run returns
   them as "outputs", ahead of state, and keeps them whole when the run is summarized.
 
 Node types:
@@ -1513,7 +1521,7 @@ modify the draft without affecting published versions.`,
       description: `Edit nodes in a clawflow definition. Operates on a file or inline flow.
 
 Actions:
-  set     — set top-level flow fields (description, inputs, env, version)
+  set     — set top-level flow fields (description, inputs, outputs, env, version)
   update  — update a node entirely or patch specific fields by node name
   add     — insert a new node at a position (default: end)
   remove  — remove a node by name
@@ -1585,7 +1593,7 @@ re-send the whole flow: a single large edit is slow and can stall mid-generation
           fields: {
             type: "object",
             additionalProperties: true,
-            description: "For action=set: top-level flow fields to set (description, inputs, env, version). For action=update: partial field updates to merge into the node.",
+            description: "For action=set: top-level flow fields to set (description, inputs, outputs, env, version). For action=update: partial field updates to merge into the node.",
           },
           replace: {
             type: "object",
@@ -1853,7 +1861,7 @@ re-send the whole flow: a single large edit is slow and can stall mid-generation
           if (!params.fields)
             return fail('action "set" requires "fields".');
 
-          const allowed = ["description", "inputs", "env", "version"];
+          const allowed = ["description", "inputs", "outputs", "env", "version"];
           const backup = { ...flowDef };
 
           for (const [key, value] of Object.entries(params.fields)) {
