@@ -166,6 +166,14 @@ describe("declared outputs: validation", () => {
     assert.equal(notString.errors[0].field, "outputs.a");
   });
 
+  it("rejects an output name that a path could not address", () => {
+    for (const name of ["order.ref", "", "1st", "has space"]) {
+      const result = validateFlow({ flow: "bad", outputs: { [name]: "order.reference" }, nodes });
+      assert.equal(result.ok, false, `"${name}" should be rejected`);
+      assert.match(result.errors[0].message, /output name/);
+    }
+  });
+
   it("rejects a path whose root no node produces, naming what is available", () => {
     const result = validateFlow({ flow: "bad", outputs: { total: "invoice.total" }, nodes });
     assert.equal(result.ok, false);

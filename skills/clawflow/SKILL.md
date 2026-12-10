@@ -118,8 +118,9 @@ Rules:
   big to return whole, its summary still carries them, whole up to 8,000
   characters and as an outline you can read by path (`outputs.<name>`) past that.
 - A path that resolves to nothing gives `null`, so a missing value shows as missing.
-- Each path must start at `inputs`, `env` or a node's `output` key; the validator
-  rejects anything else at load time.
+- Each path must start at `inputs`, `env` or a node's `output` key, and each name
+  must start with a letter or underscore and have no dots (it is read by path);
+  the validator rejects anything else at load time.
 - A failed run has them too, with `null` for what its steps never produced, so
   what was done before the failure can still be read. Paused and cancelled runs
   have none.
