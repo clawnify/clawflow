@@ -167,11 +167,18 @@ describe("declared outputs: validation", () => {
   });
 
   it("rejects an output name that a path could not address", () => {
-    for (const name of ["order.ref", "", "1st", "has space", "__proto__"]) {
+    for (const name of ["order.ref", "", "1st", "has space"]) {
       const result = validateFlow({ flow: "bad", outputs: { [name]: "order.reference" }, nodes });
       assert.equal(result.ok, false, `"${name}" should be rejected`);
       assert.match(result.errors[0].message, /output name/);
     }
+  });
+
+  it("refuses __proto__ as an output name, saying it is reserved", () => {
+    // A computed key makes "__proto__" an own property, as JSON.parse does.
+    const result = validateFlow({ flow: "bad", outputs: { ["__proto__"]: "order.reference" }, nodes });
+    assert.equal(result.ok, false);
+    assert.match(result.errors[0].message, /"__proto__" is reserved/);
   });
 
   it("rejects a path whose root no node produces, naming what is available", () => {

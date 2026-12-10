@@ -502,7 +502,8 @@ whole up to 8,000 characters, as an outline readable by path
 (`outputs.<name>`) past that. A path that resolves to nothing gives `null`. The
 validator rejects a path that does not start at `inputs`, `env` or a node's
 `output` key, and a name that a path cannot address: one that does not start
-with a letter or underscore, or has anything but letters, digits, `_` and `-`. A run that fails has them too, with `null` for values its steps
+with a letter or underscore, or has anything but letters, digits, `_` and `-`
+(`__proto__` is reserved). A run that fails has them too, with `null` for values its steps
 never produced; paused and cancelled runs have none.
 
 ---

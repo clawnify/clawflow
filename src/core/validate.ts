@@ -156,8 +156,12 @@ function validateOutputs(flow: FlowDefinition, errors: ValidationError[]): void 
   for (const [name, ref] of Object.entries(outputs)) {
     const field = `outputs.${name}`;
     // A run's values are read by dot path (flow_status "outputs.<name>"), so a name has no dots.
-    if (!/^[A-Za-z_][\w-]*$/.test(name) || name === "__proto__") {
+    if (!/^[A-Za-z_][\w-]*$/.test(name)) {
       errors.push({ field, message: `output name "${name}" must start with a letter or underscore and use only letters, digits, "_" and "-"` });
+      continue;
+    }
+    if (name === "__proto__") {
+      errors.push({ field, message: `output name "__proto__" is reserved` });
       continue;
     }
     if (typeof ref !== "string" || !ref.trim()) {
