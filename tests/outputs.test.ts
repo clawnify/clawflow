@@ -167,7 +167,7 @@ describe("declared outputs: validation", () => {
   });
 
   it("rejects an output name that a path could not address", () => {
-    for (const name of ["order.ref", "", "1st", "has space"]) {
+    for (const name of ["order.ref", "", "1st", "has space", "__proto__"]) {
       const result = validateFlow({ flow: "bad", outputs: { [name]: "order.reference" }, nodes });
       assert.equal(result.ok, false, `"${name}" should be rejected`);
       assert.match(result.errors[0].message, /output name/);
@@ -233,5 +233,22 @@ describe("declared outputs: authoring tools", () => {
     assert.deepEqual(JSON.parse(fs.readFileSync(file("edited"), "utf8")).outputs, { reference: "order.reference" });
     await tool("flow_edit").execute("3", { file: "edited", action: "set", fields: { outputs: null } });
     assert.equal("outputs" in JSON.parse(fs.readFileSync(file("edited"), "utf8")), false);
+  });
+});
+
+describe("declared outputs: names on a definition that skipped validation", () => {
+  it("keeps a resumed run's __proto__ output as an own key, never as the result's prototype", async () => {
+    const runner = new FlowRunner(cfg);
+    const flow: FlowDefinition = {
+      flow: "outputs-proto",
+      outputs: { reference: "order.reference" },
+      nodes: [extract, { name: "gate", do: "wait" as const, for: "approval", prompt: "Send it?" }],
+    };
+    const paused = await runner.run(flow, {});
+    const edited = { ...flow, outputs: JSON.parse('{"reference":"order.reference","__proto__":"order"}') };
+    const resumed = await runner.resume(paused.resumeToken!, edited, true);
+    assert.equal(Object.getPrototypeOf(resumed.outputs), Object.prototype);
+    assert.ok(Object.prototype.hasOwnProperty.call(resumed.outputs, "__proto__"));
+    assert.match(JSON.stringify(resumed.outputs), /"__proto__":\{"reference":"PO-1042"/);
   });
 });

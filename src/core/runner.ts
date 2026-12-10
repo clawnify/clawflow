@@ -585,20 +585,16 @@ export class FlowRunner {
 
   /** A flow's declared outputs, read from state. A path that resolves to nothing gives null. */
   private resolveOutputs(outputs: Record<string, string>, state: FlowState): Record<string, unknown> {
-    const resolved: Record<string, unknown> = {};
-    for (const [name, ref] of Object.entries(outputs)) {
+    // fromEntries makes every name an own key, "__proto__" included, never a prototype.
+    return Object.fromEntries(Object.entries(outputs).map(([name, ref]) => {
       // Validated before a run starts, but a resume runs the definition it is given.
-      if (typeof ref !== "string") {
-        resolved[name] = null;
-        continue;
-      }
+      if (typeof ref !== "string") return [name, null];
       const expr = ref.trim();
       const template = /^\{\{[\s\S]*\}\}$/.test(expr) ? expr : `{{ ${expr} }}`;
       // resolveBodyObject keeps the value's type and hands an unresolved template back unchanged.
       const value = this.resolveBodyObject(template, state);
-      resolved[name] = value === template || value === undefined ? null : value;
-    }
-    return resolved;
+      return [name, value === template || value === undefined ? null : value];
+    }));
   }
 
   // ---- Retry wrapper ------------------------------------------------------------
