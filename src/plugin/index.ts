@@ -663,6 +663,9 @@ State model:
   IMPORTANT: inputs contains ALL initial data. If you need different parts of inputs in a code node,
   use object-style input: { "payload": "inputs.payload", "email": "inputs.email_to" }
   or access via state.inputs.field inside the code.
+  Declared outputs: a top-level "outputs": { "reference": "order.reference" } names the values
+  that are the flow's result (each a state path, bare or "{{ ... }}"). A completed run returns
+  them as "outputs", ahead of state, and keeps them whole when the run is summarized.
 
 Node types:
   ai       — LLM call, structured or freeform. Use schema: for typed output.

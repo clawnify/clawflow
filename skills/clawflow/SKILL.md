@@ -95,6 +95,35 @@ Rules:
 - When you **do** declare inputs, the validator catches typos like
   `{{ inputs.email_too }}` (when only `email_to` is declared) at load time.
 
+### Declaring outputs
+
+When a flow produces values someone will check or use (fields read from a
+document, a classification, a total), name them in the optional `outputs` block.
+Each entry is a path into flow state, bare or as a template:
+
+```json
+{
+  "flow": "read-order",
+  "outputs": {
+    "reference": "order.reference",
+    "materials": "{{ order.items[*].material }}"
+  },
+  "nodes": [ ... ]
+}
+```
+
+Rules:
+
+- A completed run returns them as `outputs`, before `state`. When the run is too
+  big to return whole, its summary still carries them, whole up to 8,000
+  characters and as an outline you can read by path (`outputs.<name>`) past that.
+- A path that resolves to nothing gives `null`, so a missing value shows as missing.
+- Each path must start at `inputs`, `env` or a node's `output` key; the validator
+  rejects anything else at load time.
+- Failed, paused and cancelled runs have no `outputs`.
+- Declare the values themselves, not whole intermediate states: the point is
+  that whoever reads the run sees the result without opening `state`.
+
 ### Environment variables
 
 Flows can declare required and optional env vars via the `env` field. Three value types:

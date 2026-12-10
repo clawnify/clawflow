@@ -76,6 +76,8 @@ export function validateFlow(
   collectNames(flow.nodes, allNames, nameErrors);
   errors.push(...nameErrors);
 
+  if (flow.outputs !== undefined) validateOutputs(flow, errors);
+
   // Walk all nodes and validate
   validateNodes(flow.nodes, new Set<string>(), errors, registry);
 
@@ -136,6 +138,42 @@ function collectNames(
     for (const child of getChildNodes(node)) {
       collectNames(child, seen, errors);
     }
+  }
+}
+
+/**
+ * Declared outputs: a name per value, each a state path (bare or in {{ }}) whose
+ * root is inputs, env, or the output key of a node anywhere in the flow.
+ */
+function validateOutputs(flow: FlowDefinition, errors: ValidationError[]): void {
+  const outputs = flow.outputs as unknown;
+  if (typeof outputs !== "object" || outputs === null || Array.isArray(outputs)) {
+    errors.push({ field: "outputs", message: '"outputs" must be an object mapping output names to state paths, e.g. { "reference": "order.reference" }' });
+    return;
+  }
+  const roots = new Set<string>(["inputs", "env"]);
+  collectOutputKeys(flow.nodes, roots);
+  for (const [name, ref] of Object.entries(outputs)) {
+    const field = `outputs.${name}`;
+    if (typeof ref !== "string" || !ref.trim()) {
+      errors.push({ field, message: `output "${name}" must be a state path string, e.g. "order.reference" or "{{ items[*].material }}"` });
+      continue;
+    }
+    const expr = ref.trim().replace(/^\{\{\s*([\s\S]*?)\s*\}\}$/, "$1");
+    const rootKey = expr.split(/[.[\s|]/)[0];
+    if (!rootKey || !roots.has(rootKey)) {
+      errors.push({
+        field,
+        message: `output "${name}" references "${rootKey || expr}" which is not an available output key. Available: ${[...roots].sort().join(", ")}`,
+      });
+    }
+  }
+}
+
+function collectOutputKeys(nodes: FlowNode[], keys: Set<string>): void {
+  for (const node of nodes) {
+    if (node.output) keys.add(node.output);
+    for (const child of getChildNodes(node)) collectOutputKeys(child, keys);
   }
 }
 

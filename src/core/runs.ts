@@ -212,6 +212,11 @@ export interface RunSummary {
   instanceId: string;
   flowName: string;
   status: string;
+  /**
+   * The flow's declared outputs, whole when they fit in SUMMARY_OUTPUTS_CHARS,
+   * else an outline whose paths flow_status reads ("outputs.<name>").
+   */
+  outputs?: Record<string, unknown>;
   createdAt?: string;
   updatedAt?: string;
   error?: string;
@@ -228,9 +233,17 @@ export interface RunSummary {
 }
 
 /**
- * A run too big to return whole: status, error, where it paused, each state
- * key with its size, and the trace without outputs. Accepts a stored record or
- * the FlowResult flow_run returns.
+ * Characters of a summary given to the flow's declared outputs. Up to this they
+ * are returned whole; past it, as an outline. Half a result leaves room for the
+ * rest of the summary.
+ */
+export const SUMMARY_OUTPUTS_CHARS = Math.floor(ON_BOX_RESULT_CHARS / 2);
+
+/**
+ * A run too big to return whole: status, the flow's declared outputs, error,
+ * where it paused, each state key with its size, and the trace without each
+ * step's output.
+ * Accepts a stored record or the FlowResult flow_run returns.
  */
 export function summarizeRun(run: InstanceRecord | FlowResult, fullChars?: number): RunSummary {
   const r = run as Partial<InstanceRecord> & Partial<FlowResult>;
@@ -240,6 +253,7 @@ export function summarizeRun(run: InstanceRecord | FlowResult, fullChars?: numbe
     instanceId: r.instanceId ?? "",
     flowName: r.flowName ?? "",
     status: r.status ?? "",
+    ...(isRecord(r.outputs) ? { outputs: outputsView(r.outputs) } : {}),
     ...(r.createdAt ? { createdAt: r.createdAt } : {}),
     ...(r.updatedAt ? { updatedAt: r.updatedAt } : {}),
     ...(r.error ? { error: r.error } : {}),
@@ -256,6 +270,12 @@ export function summarizeRun(run: InstanceRecord | FlowResult, fullChars?: numbe
       "Read one value with flow_status { instanceId, path }, e.g. path \"state.<key>\" or " +
       "\"trace.<i>.output\"; arrays and long strings come back a page at a time (offset, limit).",
   };
+}
+
+function outputsView(outputs: Record<string, unknown>): Record<string, unknown> {
+  return serializedLength(outputs) <= SUMMARY_OUTPUTS_CHARS
+    ? outputs
+    : withheldObject("outputs", outputs, SUMMARY_OUTPUTS_CHARS);
 }
 
 /**
