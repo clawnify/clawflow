@@ -33,6 +33,9 @@ import {
 import { createStateStore, type ExecutionStore } from "./storage.js";
 import type { PendingApproval } from "./types.js";
 import { validateFlow } from "./validate.js";
+import { toJsonSchema, validateAiOutput } from "./ai-schema.js";
+
+type ResponseSchema = ReturnType<typeof toJsonSchema>;
 import {
   defaultRegistry,
   type CustomStepContext,
@@ -789,20 +792,28 @@ export class FlowRunner {
       }
     }
 
-    const text = await this.callInference(model, system, userText, node.temperature, node.maxTokens, contentParts, provider, signal);
+    const text = await this.callInference(model, system, userText, node.temperature, node.maxTokens, contentParts, provider, signal, node.schema ? toJsonSchema(node.schema) : undefined);
 
     if (node.schema) {
       const clean = text
         .replace(/^```(?:json)?\n?/m, "")
         .replace(/\n?```$/m, "")
         .trim();
+      let parsed: unknown;
       try {
-        return { output: JSON.parse(clean) };
+        parsed = JSON.parse(clean);
       } catch {
         throw new Error(
           `ai node "${node.name}" returned invalid JSON: ${text.slice(0, 200)}`,
         );
       }
+      const violations = validateAiOutput(node.schema, parsed);
+      if (violations.length) {
+        throw new Error(
+          `ai node "${node.name}" reply does not match its schema (${violations.join("; ")}): ${clean.slice(0, 200)}`,
+        );
+      }
+      return { output: parsed };
     }
 
     return { output: text.trim() };
@@ -972,6 +983,7 @@ export class FlowRunner {
     content?: ContentPart[],
     provider?: ResolvedProvider | null,
     signal?: AbortSignal,
+    responseSchema?: ResponseSchema,
   ): Promise<string> {
     // Optional override (used by tests and embedders)
     if (this.cfg.inferenceFn) {
@@ -986,7 +998,7 @@ export class FlowRunner {
       });
       return result.text;
     }
-    return this.callDirectApi(model, system, prompt, temperature, maxTokens, content, provider, signal);
+    return this.callDirectApi(model, system, prompt, temperature, maxTokens, content, provider, signal, responseSchema);
   }
 
   private async callDirectApi(
@@ -998,6 +1010,7 @@ export class FlowRunner {
     content?: ContentPart[],
     provider?: ResolvedProvider | null,
     signal?: AbortSignal,
+    responseSchema?: ResponseSchema,
   ): Promise<string> {
     // A selected provider is the single credential/routing path — no env racing.
     if (provider) {
@@ -1025,6 +1038,7 @@ export class FlowRunner {
         maxTokens,
         content,
         signal,
+        responseSchema,
       );
     }
 
@@ -1048,6 +1062,7 @@ export class FlowRunner {
         maxTokens,
         content,
         signal,
+        responseSchema,
       );
     }
 
@@ -1077,6 +1092,7 @@ export class FlowRunner {
         maxTokens,
         content,
         signal,
+        responseSchema,
       );
     }
 
@@ -1138,6 +1154,7 @@ export class FlowRunner {
     maxTokens?: number,
     content?: ContentPart[],
     signal?: AbortSignal,
+    responseSchema?: ResponseSchema,
   ): Promise<string> {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -1147,20 +1164,33 @@ export class FlowRunner {
       headers["HTTP-Referer"] = "https://clawnify.com";
       headers["X-OpenRouter-Title"] = "Clawnify";
     }
-    const resp = await fetch(`${FlowRunner.apiBase(baseUrl)}/v1/chat/completions`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        model,
-        max_tokens: maxTokens,
-        temperature: temperature ?? 0,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: content ?? prompt },
-        ],
-      }),
-      signal,
-    });
+    const send = (withSchema: boolean) =>
+      fetch(`${FlowRunner.apiBase(baseUrl)}/v1/chat/completions`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model,
+          max_tokens: maxTokens,
+          temperature: temperature ?? 0,
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: content ?? prompt },
+          ],
+          ...(withSchema && responseSchema
+            ? {
+                response_format: {
+                  type: "json_schema",
+                  json_schema: { name: "result", strict: responseSchema.strict, schema: responseSchema.schema },
+                },
+              }
+            : {}),
+        }),
+        signal,
+      });
+    let resp = await send(true);
+    // A backend that rejects response_format still gets the prompt-level schema;
+    // the reply is validated locally either way.
+    if (resp.status === 400 && responseSchema) resp = await send(false);
     if (!resp.ok)
       throw new Error(`${provider} API ${resp.status}: ${await resp.text()}`);
     const data = (await resp.json()) as {
