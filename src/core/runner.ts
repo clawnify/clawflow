@@ -551,12 +551,18 @@ export class FlowRunner {
         const cancelled = await this.cancelledOnRecord(instanceId);
         if (cancelled) return this.endCancelled(flow, state, instanceId, trace, cancelled);
         const error = `Node "${node.name}": ${message}`;
-        await this.store.update(instanceId, { status: "failed", state, trace, error, running: undefined });
+        // What the steps before the failure produced is still a fact worth reading.
+        const outputs = flow.outputs ? this.resolveOutputs(flow.outputs, state) : undefined;
+        await this.store.update(instanceId, {
+          status: "failed", state, trace, error, running: undefined,
+          ...(outputs ? { outputs } : {}),
+        });
         return {
           ok: false,
           status: "failed",
           flowName: flow.flow,
           instanceId,
+          ...(outputs ? { outputs } : {}),
           state,
           trace,
           error,
@@ -566,16 +572,36 @@ export class FlowRunner {
 
     const cancelled = await this.cancelledOnRecord(instanceId);
     if (cancelled) return this.endCancelled(flow, state, instanceId, trace, cancelled);
-    const finished = await this.store.update(instanceId, { status: "completed", state, trace, error: undefined, running: undefined });
+    const outputs = flow.outputs ? this.resolveOutputs(flow.outputs, state) : undefined;
+    const finished = await this.store.update(instanceId, {
+      status: "completed", state, trace, error: undefined, running: undefined,
+      ...(outputs ? { outputs } : {}),
+    });
     if (finished.status === "cancelled") return this.endCancelled(flow, state, instanceId, trace, finished.error);
+    // outputs before state: a caller that reads only the start of the result still sees them.
     return {
       ok: true,
       status: "completed",
       flowName: flow.flow,
       instanceId,
+      ...(outputs ? { outputs } : {}),
       state,
       trace,
     };
+  }
+
+  /** A flow's declared outputs, read from state. A path that resolves to nothing gives null. */
+  private resolveOutputs(outputs: Record<string, string>, state: FlowState): Record<string, unknown> {
+    // fromEntries makes every name an own key, "__proto__" included, never a prototype.
+    return Object.fromEntries(Object.entries(outputs).map(([name, ref]) => {
+      // Validated before a run starts, but a resume runs the definition it is given.
+      if (typeof ref !== "string") return [name, null];
+      const expr = ref.trim();
+      const template = /^\{\{[\s\S]*\}\}$/.test(expr) ? expr : `{{ ${expr} }}`;
+      // resolveBodyObject keeps the value's type and hands an unresolved template back unchanged.
+      const value = this.resolveBodyObject(template, state);
+      return [name, value === template || value === undefined ? null : value];
+    }));
   }
 
   // ---- Retry wrapper ------------------------------------------------------------
