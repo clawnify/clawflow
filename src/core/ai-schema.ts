@@ -15,7 +15,9 @@ type Rule =
   | { kind: "enum"; values: Array<string | number | boolean>; nullable: boolean }
   | { kind: "free" };
 
-function parseHint(hint: string): Rule {
+function parseHint(hint: unknown): Rule {
+  // Only a string is a hint; an array or object (nested shape) is not checked.
+  if (typeof hint !== "string") return { kind: "free" };
   const parts = hint.split("|").map((p) => p.trim());
   const nullable = parts.includes("null");
   const rest = parts.filter((p) => p !== "null");
@@ -34,6 +36,47 @@ function parseHint(hint: string): Rule {
   return { kind: "free" };
 }
 
+type Props = Record<string, unknown>;
+const isObj = (v: unknown): v is Props => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** A schema written as JSON Schema: {"type":"object","properties":{...},"required":[...]}. */
+function isJsonSchema(schema: Props): boolean {
+  return schema.type === "object" && isObj(schema.properties);
+}
+
+function ruleFromProperty(prop: unknown): Rule {
+  if (!isObj(prop)) return { kind: "free" };
+  const types = ([] as unknown[]).concat(prop.type ?? []);
+  const nullable = types.includes("null");
+  if (Array.isArray(prop.enum)) {
+    const values = prop.enum.filter((x) => x !== null);
+    if (values.length && values.every((x) => ["string", "number", "boolean"].includes(typeof x)))
+      return { kind: "enum", values: values as Array<string | number | boolean>, nullable: prop.enum.includes(null) };
+    return { kind: "free" };
+  }
+  const real = types.filter((t) => t !== "null");
+  if (real.length !== 1) return { kind: "free" };
+  const t = real[0];
+  if (typeof t === "string" && SCALARS.has(t)) return { kind: "scalar", type: t as Scalar, nullable };
+  if (t === "array" && isObj(prop.items) && typeof prop.items.type === "string" && SCALARS.has(prop.items.type))
+    return { kind: "array", type: prop.items.type as Scalar, nullable };
+  return { kind: "free" };
+}
+
+/** Each key's rule, which keys the reply must have, and whether other keys are allowed. */
+function rulesOf(schema: Props): { rules: Array<[string, Rule]>; required: Set<string>; closed: boolean } {
+  if (isJsonSchema(schema)) {
+    const props = schema.properties as Props;
+    const required = new Set(Array.isArray(schema.required) ? schema.required.filter((k): k is string => typeof k === "string") : []);
+    return {
+      rules: Object.entries(props).map(([k, v]) => [k, ruleFromProperty(v)]),
+      required,
+      closed: schema.additionalProperties === false,
+    };
+  }
+  return { rules: Object.entries(schema).map(([k, h]) => [k, parseHint(h)]), required: new Set(Object.keys(schema)), closed: true };
+}
+
 function scalarOk(type: Scalar, v: unknown): boolean {
   if (type === "integer") return Number.isInteger(v);
   if (type === "number") return typeof v === "number" && Number.isFinite(v);
@@ -41,18 +84,18 @@ function scalarOk(type: Scalar, v: unknown): boolean {
 }
 
 /** Check a parsed model reply against a loose schema. Returns the violations (empty = valid). */
-export function validateAiOutput(schema: Record<string, string>, value: unknown): string[] {
+export function validateAiOutput(schema: Props, value: unknown): string[] {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return ["the reply is not a JSON object"];
   }
   const obj = value as Record<string, unknown>;
   const errors: string[] = [];
-  for (const [key, hint] of Object.entries(schema)) {
+  const { rules, required, closed } = rulesOf(schema);
+  for (const [key, rule] of rules) {
     if (!Object.hasOwn(obj, key)) {
-      errors.push(`missing "${key}"`);
+      if (required.has(key)) errors.push(`missing "${key}"`);
       continue;
     }
-    const rule = parseHint(String(hint));
     const v = obj[key];
     if (rule.kind === "free") continue;
     if (v === null && rule.nullable) continue;
@@ -64,7 +107,9 @@ export function validateAiOutput(schema: Record<string, string>, value: unknown)
       errors.push(`"${key}" must be one of ${rule.values.join(" | ")}`);
     }
   }
-  const extra = Object.keys(obj).filter((k) => !Object.hasOwn(schema, k));
+  const known = new Set(rules.map(([k]) => k));
+  for (const k of required) if (!known.has(k) && !Object.hasOwn(obj, k)) errors.push(`missing "${k}"`);
+  const extra = closed ? Object.keys(obj).filter((k) => !known.has(k)) : [];
   if (extra.length) errors.push(`unexpected ${extra.map((k) => `"${k}"`).join(", ")}`);
   return errors;
 }
@@ -74,11 +119,13 @@ export function validateAiOutput(schema: Record<string, string>, value: unknown)
  * `strict` is true only when every key is understood, since strict mode needs
  * a type on every property.
  */
-export function toJsonSchema(schema: Record<string, string>): { schema: Record<string, unknown>; strict: boolean } {
+export function toJsonSchema(schema: Props): { schema: Record<string, unknown>; strict: boolean } {
+  // Already JSON Schema: send it as written, not as strict (strict needs every property required).
+  if (isJsonSchema(schema)) return { schema, strict: false };
   let strict = true;
   const properties: Record<string, unknown> = {};
   for (const [key, hint] of Object.entries(schema)) {
-    const rule = parseHint(String(hint));
+    const rule = parseHint(hint);
     const wrap = (s: Record<string, unknown>) => {
       if (rule.kind !== "free" && rule.nullable) {
         const t = s.type;
