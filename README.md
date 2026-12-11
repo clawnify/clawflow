@@ -180,7 +180,7 @@ The most important node. A single LLM call that returns structured or freeform o
 |---|---|
 | `prompt` | The instruction to the model. Supports `{{ templates }}`. |
 | `input` | Dotted path to a value in flow state passed as context |
-| `schema` | Output shape. When set, enforces JSON mode. Keys are type hints. |
+| `schema` | Output shape. Each key is a type hint: `string`, `number`, `integer`, `boolean`, `string[]`, `a \| b \| c` (one of these values), `string \| null`. The reply must be a JSON object with exactly these keys and matching values, or the step fails. OpenAI-compatible backends (OpenRouter, OpenAI) are also sent it as `response_format` JSON Schema, so the model is constrained while generating; the Anthropic path relies on the prompt plus this check. Any other hint is free prose: the key must be present, its value is not checked. |
 | `model` | `fast` (Gemini 3 Flash), `smart` (Claude Sonnet 4.6), `best` (Minimax M2.5), or any model string |
 | `provider` | Named backend to run against — a key in `providers` config or a built-in (`openrouter`, `anthropic`, `openai`). Defaults to `defaultProvider`, then env auto-detect. |
 | `temperature` | 0–1, default 0 for deterministic workflow steps |
