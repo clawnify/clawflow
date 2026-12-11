@@ -57,6 +57,11 @@ describe("ai schema: JSON Schema form and nested hints", () => {
     assert.deepEqual(validateAiOutput(js, { b: 1 }), ['missing "a"']);
     assert.deepEqual(validateAiOutput(js, { a: 1, c: "z", d: [1] }).length, 3);
   });
+  it("enforces required keys without a property, additionalProperties:false and enum nullability", () => {
+    assert.deepEqual(validateAiOutput({ type: "object", properties: {}, required: ["z"] }, {}), ['missing "z"']);
+    assert.deepEqual(validateAiOutput({ type: "object", properties: { a: { type: "string" } }, additionalProperties: false }, { a: "x", q: 1 }), ['unexpected "q"']);
+    assert.equal(validateAiOutput({ type: "object", properties: { c: { type: ["string", "null"], enum: ["a"] } } }, { c: null }).length, 1);
+  });
   it("sends a JSON Schema unchanged and non-strict", () => {
     const out = toJsonSchema(js);
     assert.equal(out.schema, js);

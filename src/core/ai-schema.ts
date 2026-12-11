@@ -51,7 +51,7 @@ function ruleFromProperty(prop: unknown): Rule {
   if (Array.isArray(prop.enum)) {
     const values = prop.enum.filter((x) => x !== null);
     if (values.length && values.every((x) => ["string", "number", "boolean"].includes(typeof x)))
-      return { kind: "enum", values: values as Array<string | number | boolean>, nullable: nullable || prop.enum.includes(null) };
+      return { kind: "enum", values: values as Array<string | number | boolean>, nullable: prop.enum.includes(null) };
     return { kind: "free" };
   }
   const real = types.filter((t) => t !== "null");
@@ -108,6 +108,7 @@ export function validateAiOutput(schema: Props, value: unknown): string[] {
     }
   }
   const known = new Set(rules.map(([k]) => k));
+  for (const k of required) if (!known.has(k) && !Object.hasOwn(obj, k)) errors.push(`missing "${k}"`);
   const extra = closed ? Object.keys(obj).filter((k) => !known.has(k)) : [];
   if (extra.length) errors.push(`unexpected ${extra.map((k) => `"${k}"`).join(", ")}`);
   return errors;
