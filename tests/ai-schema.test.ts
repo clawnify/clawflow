@@ -50,6 +50,25 @@ function flow(): FlowDefinition {
   return { flow: "ai-schema", nodes: [{ name: "x", do: "ai", prompt: "p", schema, output: "r" }] } as FlowDefinition;
 }
 
+describe("ai schema: JSON Schema form and nested hints", () => {
+  const js = { type: "object", required: ["a"], properties: { a: { type: "string" }, b: { type: ["number", "null"] }, c: { enum: ["x", "y"] }, d: { type: "array", items: { type: "string" } } } };
+  it("validates a JSON Schema against a flat reply", () => {
+    assert.deepEqual(validateAiOutput(js, { a: "t", b: null, c: "x", d: ["q"], more: 1 }), []);
+    assert.deepEqual(validateAiOutput(js, { b: 1 }), ['missing "a"']);
+    assert.deepEqual(validateAiOutput(js, { a: 1, c: "z", d: [1] }).length, 3);
+  });
+  it("sends a JSON Schema unchanged and non-strict", () => {
+    const out = toJsonSchema(js);
+    assert.equal(out.schema, js);
+    assert.equal(out.strict, false);
+  });
+  it("only checks presence for array and object hints", () => {
+    const nested = { items: ["string"], meta: { k: "string" } } as any;
+    assert.deepEqual(validateAiOutput(nested, { items: [1, 2], meta: { k: 1 } }), []);
+    assert.deepEqual(validateAiOutput(nested, {}), ['missing "items"', 'missing "meta"']);
+  });
+});
+
 describe("ai schema: the step", () => {
   it("fails the step when the reply parses but does not match", async () => {
     const cfg = { ...base, inferenceFn: async () => ({ text: JSON.stringify({ ...good, result: "maybe" }) }) };

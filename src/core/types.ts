@@ -112,7 +112,7 @@ export interface AiNode extends BaseNode {
   do: "ai";
   prompt: string;
   input?: string; // dotted path into flow state
-  schema?: Record<string, string>; // output shape; enables JSON mode
+  schema?: Record<string, unknown>; // output shape: key → type hint, or a JSON Schema object; enforced on the reply
   model?: "fast" | "smart" | "best" | string;
   /**
    * Named backend to run this node against — a key in `PluginConfig.providers`
