@@ -30,6 +30,10 @@ describe("ai schema: validation", () => {
     ]);
     assert.equal(errs.length, 6);
   });
+  it("types true/false and numeric enum values", () => {
+    assert.deepEqual(validateAiOutput({ a: "true | false", b: "1 | 2" }, { a: true, b: 2 }), []);
+    assert.equal(validateAiOutput({ b: "1 | 2" }, { b: "2" }).length, 1);
+  });
   it("rejects a non-object reply", () => assert.equal(validateAiOutput(schema, [1]).length, 1));
   it("builds a JSON Schema, non-strict when a hint is free prose", () => {
     const out = toJsonSchema(schema);

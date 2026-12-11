@@ -12,7 +12,7 @@ const SCALARS = new Set<string>(["string", "number", "integer", "boolean"]);
 type Rule =
   | { kind: "scalar"; type: Scalar; nullable: boolean }
   | { kind: "array"; type: Scalar; nullable: boolean }
-  | { kind: "enum"; values: string[]; nullable: boolean }
+  | { kind: "enum"; values: Array<string | number | boolean>; nullable: boolean }
   | { kind: "free" };
 
 function parseHint(hint: string): Rule {
@@ -27,7 +27,10 @@ function parseHint(hint: string): Rule {
   }
   // Enum: two or more bare literal tokens, none of them a type name.
   const isLiteral = (p: string) => /^[\w.\-]+$/.test(p) && !SCALARS.has(p);
-  if (rest.length >= 2 && rest.every(isLiteral)) return { kind: "enum", values: rest, nullable };
+  // true / false and bare numbers are values of those types, not strings.
+  const typed = (p: string): string | number | boolean =>
+    p === "true" ? true : p === "false" ? false : /^-?\d+(\.\d+)?$/.test(p) ? Number(p) : p;
+  if (rest.length >= 2 && rest.every(isLiteral)) return { kind: "enum", values: rest.map(typed), nullable };
   return { kind: "free" };
 }
 
@@ -57,7 +60,7 @@ export function validateAiOutput(schema: Record<string, string>, value: unknown)
       errors.push(`"${key}" must be ${rule.type}`);
     } else if (rule.kind === "array") {
       if (!Array.isArray(v) || !v.every((x) => scalarOk(rule.type, x))) errors.push(`"${key}" must be ${rule.type}[]`);
-    } else if (rule.kind === "enum" && !(typeof v === "string" && rule.values.includes(v))) {
+    } else if (rule.kind === "enum" && !rule.values.includes(v as string | number | boolean)) {
       errors.push(`"${key}" must be one of ${rule.values.join(" | ")}`);
     }
   }
@@ -86,7 +89,7 @@ export function toJsonSchema(schema: Record<string, string>): { schema: Record<s
     };
     if (rule.kind === "scalar") properties[key] = wrap({ type: rule.type });
     else if (rule.kind === "array") properties[key] = wrap({ type: "array", items: { type: rule.type } });
-    else if (rule.kind === "enum") properties[key] = wrap({ type: "string", enum: rule.values });
+    else if (rule.kind === "enum") properties[key] = wrap({ type: [...new Set(rule.values.map((x) => typeof x))].length === 1 ? typeof rule.values[0] : [...new Set(rule.values.map((x) => typeof x))], enum: rule.values });
     else {
       properties[key] = {};
       strict = false;
