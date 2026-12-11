@@ -34,8 +34,6 @@ import { createStateStore, type ExecutionStore } from "./storage.js";
 import type { PendingApproval } from "./types.js";
 import { validateFlow } from "./validate.js";
 import { toJsonSchema, validateAiOutput } from "./ai-schema.js";
-
-type ResponseSchema = ReturnType<typeof toJsonSchema>;
 import {
   defaultRegistry,
   type CustomStepContext,
@@ -51,6 +49,8 @@ import {
   type LiveRun,
 } from "./active-runs.js";
 import type { FlowStatus } from "./types.js";
+
+type ResponseSchema = ReturnType<typeof toJsonSchema>;
 
 // ---- Built-in AI providers ------------------------------------------------------
 // Selectable by name from an `ai` node's `provider` field (or cfg.defaultProvider).
@@ -1199,7 +1199,11 @@ export class FlowRunner {
     let resp = await send(true);
     // A backend that rejects response_format still gets the prompt-level schema;
     // the reply is validated locally either way.
-    if (resp.status === 400 && responseSchema) resp = await send(false);
+    if (resp.status === 400 && responseSchema) {
+      const detail = await resp.text();
+      if (/response_format|json_schema|structured|schema/i.test(detail)) resp = await send(false);
+      else throw new Error(`${provider} API 400: ${detail}`);
+    }
     if (!resp.ok)
       throw new Error(`${provider} API ${resp.status}: ${await resp.text()}`);
     const data = (await resp.json()) as {

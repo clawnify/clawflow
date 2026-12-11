@@ -48,7 +48,7 @@ export function validateAiOutput(schema: Record<string, string>, value: unknown)
   const obj = value as Record<string, unknown>;
   const errors: string[] = [];
   for (const [key, hint] of Object.entries(schema)) {
-    if (!(key in obj)) {
+    if (!Object.hasOwn(obj, key)) {
       errors.push(`missing "${key}"`);
       continue;
     }
@@ -64,7 +64,7 @@ export function validateAiOutput(schema: Record<string, string>, value: unknown)
       errors.push(`"${key}" must be one of ${rule.values.join(" | ")}`);
     }
   }
-  const extra = Object.keys(obj).filter((k) => !(k in schema));
+  const extra = Object.keys(obj).filter((k) => !Object.hasOwn(schema, k));
   if (extra.length) errors.push(`unexpected ${extra.map((k) => `"${k}"`).join(", ")}`);
   return errors;
 }
