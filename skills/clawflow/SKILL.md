@@ -64,7 +64,7 @@ A flow is JSON with a `flow` name, an optional `env` block, and a `nodes` array.
 - Use `do: wait` with `for: approval` before any side effects that need human review — it pauses the flow, provides a token, and shows preview data to the approver
 - Use `do: wait` with `for: event` to wait for external events (webhooks, signals)
 - `do: condition` for boolean if/else, `do: branch` for multi-way value matching — both run inline sub-flows and reconverge
-- Model shorthands: `fast` (Gemini 3 Flash), `smart` (Claude Sonnet 4.6), `best` (Minimax M2.5)
+- Model shorthands: `fast` (Gemini 3 Flash), `smart` (Claude Sonnet 4.6), `best` (Minimax M2.5). When the host configures a provider, the shorthands map to its models. A full `vendor/model` ID (for example `anthropic/claude-opus-5.5`) runs as written on an OpenRouter-style provider, and on that provider's `smart` model if the provider does not serve it
 
 ### Declaring inputs
 
