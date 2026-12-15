@@ -529,7 +529,9 @@ export interface ProviderSpec {
   /**
    * Maps flow model tiers ("fast" | "smart" | "best") to this provider's model
    * IDs. An `ai` node's `model` that isn't a tier and isn't one of these IDs is
-   * normalized to the "smart" tier.
+   * normalized to the "smart" tier. When these IDs are `vendor/model` IDs (an
+   * OpenRouter-style catalog), a `vendor/model` value is sent as written instead,
+   * and the step falls back to "smart" only if the provider refuses that model.
    */
   models?: Record<string, string>;
 }

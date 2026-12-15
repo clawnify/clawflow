@@ -181,7 +181,7 @@ The most important node. A single LLM call that returns structured or freeform o
 | `prompt` | The instruction to the model. Supports `{{ templates }}`. |
 | `input` | Dotted path to a value in flow state passed as context |
 | `schema` | Output shape. Each key is a type hint: `string`, `number`, `integer`, `boolean`, `string[]`, `a \| b \| c` (one of these values), `string \| null`. The reply must be a JSON object with exactly these keys and matching values, or the step fails. OpenAI-compatible backends (OpenRouter, OpenAI) are also sent it as `response_format` JSON Schema, so the model is constrained while generating; the Anthropic path relies on the prompt plus this check. A schema written as JSON Schema (`type: "object"`, `properties`, `required`) is also accepted: scalar, enum and scalar-array properties are checked, `required` keys must be present, and other keys are allowed unless `additionalProperties` is `false`. Any other hint (free prose, or an array/object for a nested shape) is not checked beyond the key being present. |
-| `model` | `fast` (Gemini 3 Flash), `smart` (Claude Sonnet 4.6), `best` (Minimax M2.5), or any model string |
+| `model` | `fast` (Gemini 3 Flash), `smart` (Claude Sonnet 4.6), `best` (Minimax M2.5), or any model string. With a configured provider, see "Choosing a provider" below |
 | `provider` | Named backend to run against — a key in `providers` config or a built-in (`openrouter`, `anthropic`, `openai`). Defaults to `defaultProvider`, then env auto-detect. |
 | `temperature` | 0–1, default 0 for deterministic workflow steps |
 
@@ -204,6 +204,8 @@ The most important node. A single LLM call that returns structured or freeform o
 ```
 
 With `defaultProvider` set, every `ai` node routes through that provider (a stray `OPENROUTER_API_KEY` in the environment can no longer win), and a node's `model` tier maps to the provider's own model IDs. Any per-node `provider` overrides the default.
+
+A `model` that is neither a tier nor one of the provider's IDs runs on the provider's `smart` model, with one exception. When the provider's tier IDs are `vendor/model` IDs, as on an OpenRouter host (`"smart": "anthropic/claude-sonnet-4.6"`), a node's own `vendor/model` ID is sent as written, so a step can name a model the tiers don't cover. If the provider refuses that model (an HTTP 404, as OpenRouter's regional hosts answer for a model with no endpoint in their region, or a 400 saying the ID is not valid), the step runs once more on the `smart` model and the runner logs a warning naming both models.
 
 ---
 

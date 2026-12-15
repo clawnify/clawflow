@@ -2590,4 +2590,80 @@ describe("FlowRunner — ai node providers", () => {
     assert.equal(result.ok, false);
     assert.match(JSON.stringify(result), /no API key/);
   });
+
+  // An OpenRouter-style provider: its tier IDs are vendor/model IDs.
+  const regionalProvider = {
+    baseUrl: "https://eu.openrouter.example/api/v1",
+    api: "openai-completions" as const,
+    apiKey: "test-key",
+    models: { fast: "google/gemini-3.1-flash-lite", smart: "anthropic/claude-sonnet-4.6", best: "z-ai/glm-5.3" },
+  };
+
+  /** Run one ai node on the regional provider, answering each request with `answer(model)`. */
+  async function runOnRegional(model: string, answer: (model: string) => Response) {
+    const origFetch = globalThis.fetch;
+    const models: string[] = [];
+    globalThis.fetch = (async (_url: any, init: any) => {
+      const sent = JSON.parse(init?.body ?? "{}").model;
+      models.push(sent);
+      return answer(sent);
+    }) as typeof fetch;
+    try {
+      const runner = new FlowRunner({ ...cfg, defaultProvider: "regional", providers: { regional: regionalProvider } });
+      const result = await runner.run(
+        { flow: "prov-regional", nodes: [{ name: "gen", do: "ai" as const, prompt: "hi", model, output: "out" }] },
+        {},
+      );
+      return { result, models };
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  }
+  const ok = (content: string) =>
+    new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200, headers: { "Content-Type": "application/json" } });
+  const fail = (status: number, message: string) =>
+    new Response(JSON.stringify({ error: { message, code: status } }), { status, headers: { "Content-Type": "application/json" } });
+
+  it("sends a vendor/model ID as written when the provider's tiers are vendor/model IDs", async () => {
+    const { result, models } = await runOnRegional("anthropic/claude-opus-5.5", () => ok("from opus"));
+    assert.equal(result.ok, true);
+    assert.equal(result.state.out, "from opus");
+    assert.deepEqual(models, ["anthropic/claude-opus-5.5"]);
+  });
+
+  it("falls back to smart when the provider has no endpoint for the named model (404)", async () => {
+    const { result, models } = await runOnRegional("google/gemini-3-flash-preview", (m) =>
+      m === "google/gemini-3-flash-preview" ? fail(404, "No endpoints found supporting your data region.") : ok("from smart"),
+    );
+    assert.equal(result.ok, true);
+    assert.equal(result.state.out, "from smart");
+    assert.deepEqual(models, ["google/gemini-3-flash-preview", "anthropic/claude-sonnet-4.6"]);
+  });
+
+  it("falls back to smart when the provider says the named model ID is not valid (400)", async () => {
+    const { result, models } = await runOnRegional("acme/no-such-model", (m) =>
+      m === "acme/no-such-model" ? fail(400, "acme/no-such-model is not a valid model ID") : ok("from smart"),
+    );
+    assert.equal(result.ok, true);
+    assert.deepEqual(models, ["acme/no-such-model", "anthropic/claude-sonnet-4.6"]);
+  });
+
+  it("does not fall back when the named model fails for another reason", async () => {
+    const { result, models } = await runOnRegional("anthropic/claude-opus-5.5", () => fail(429, "Rate limit exceeded"));
+    assert.equal(result.ok, false);
+    assert.match(JSON.stringify(result), /429/);
+    assert.deepEqual(models, ["anthropic/claude-opus-5.5"]);
+  });
+
+  it("does not fall back from a tier the provider refuses", async () => {
+    const { result, models } = await runOnRegional("fast", () => fail(404, "No endpoints found supporting your data region."));
+    assert.equal(result.ok, false);
+    assert.deepEqual(models, ["google/gemini-3.1-flash-lite"]);
+  });
+
+  it("still normalizes a name that is not a vendor/model ID on a vendor/model provider", async () => {
+    const { result, models } = await runOnRegional("opus", () => ok("from smart"));
+    assert.equal(result.ok, true);
+    assert.deepEqual(models, ["anthropic/claude-sonnet-4.6"]);
+  });
 });

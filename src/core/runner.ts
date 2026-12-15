@@ -69,6 +69,21 @@ interface ResolvedProvider {
   apiKey: string;
 }
 
+/** A provider answered with an HTTP error status. */
+class ProviderHttpError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = "ProviderHttpError";
+  }
+}
+
+/** An `ai` node's model, as resolved for its provider. */
+interface ResolvedModel {
+  model: string;
+  /** Set when `model` was sent as written: the model to use if the provider refuses it. */
+  fallback?: string;
+}
+
 // ---- Event Bus ------------------------------------------------------------------
 // External systems call sendEvent(instanceId, type, payload) to unblock
 // flows waiting with do: wait / for: event.
@@ -775,7 +790,7 @@ export class FlowRunner {
     signal: AbortSignal,
   ): Promise<{ output: unknown }> {
     const provider = this.resolveProvider(node.provider);
-    const model = this.resolveModel(node.model, provider);
+    const { model, fallback } = this.resolveModel(node.model, provider);
 
     const input = node.input ? this.getPath(state, node.input) : undefined;
     const prompt = node.prompt; // template already interpolated by resolveNodeFields
@@ -801,7 +816,20 @@ export class FlowRunner {
       }
     }
 
-    const text = await this.callInference(model, system, userText, node.temperature, node.maxTokens, contentParts, provider, signal, node.schema ? toJsonSchema(node.schema) : undefined);
+    const responseSchema = node.schema ? toJsonSchema(node.schema) : undefined;
+    const infer = (m: string) =>
+      this.callInference(m, system, userText, node.temperature, node.maxTokens, contentParts, provider, signal, responseSchema);
+    let text: string;
+    try {
+      text = await infer(model);
+    } catch (err) {
+      if (!fallback || !FlowRunner.isModelRefusal(err)) throw err;
+      console.warn(
+        `[clawflow] ai node "${node.name}": provider "${provider!.name}" refused model "${model}" ` +
+          `(${(err as Error).message.slice(0, 200)}); using "${fallback}"`,
+      );
+      text = await infer(fallback);
+    }
 
     if (node.schema) {
       const clean = text
@@ -959,26 +987,42 @@ export class FlowRunner {
   }
 
   /**
-   * Resolve an `ai` node's `model` to a concrete model ID. With a provider that
+   * Resolve an `ai` node's `model` to the model ID to send. With a provider that
    * declares a tier map, "fast"/"smart"/"best" map to its model IDs and any other
-   * value is normalized to the "smart" tier (Option A). Without one, falls back to
-   * the generic tier shorthand and otherwise passes the value through.
+   * value is normalized to the "smart" tier, with one exception: when the tier
+   * IDs are `vendor/model` IDs (an OpenRouter-style catalog), a `vendor/model`
+   * value is sent as written, with "smart" as its fallback should the provider
+   * refuse that model. Without a tier map, falls back to the generic tier
+   * shorthand and otherwise passes the value through.
    */
-  private resolveModel(rawModel: string | undefined, provider: ResolvedProvider | null): string {
+  private resolveModel(rawModel: string | undefined, provider: ResolvedProvider | null): ResolvedModel {
     const tier = rawModel ?? this.cfg.defaultModel ?? "smart";
     const models = provider?.spec.models;
     if (models) {
-      if (models[tier]) return models[tier];
-      if (Object.values(models).includes(tier)) return tier; // already a provider model id
-      const fallback = models["smart"] ?? Object.values(models)[0];
-      if (fallback) {
+      if (models[tier]) return { model: models[tier] };
+      const ids = Object.values(models);
+      if (ids.includes(tier)) return { model: tier }; // already a provider model id
+      const smart = models["smart"] ?? ids[0];
+      if (smart) {
+        if (tier.includes("/") && ids.every((id) => id.includes("/"))) return { model: tier, fallback: smart };
         console.warn(
-          `[clawflow] ai model "${tier}" is not valid for provider "${provider!.name}"; using "${fallback}"`,
+          `[clawflow] ai model "${tier}" is not valid for provider "${provider!.name}"; using "${smart}"`,
         );
-        return fallback;
+        return { model: smart };
       }
     }
-    return MODEL_MAP[tier] ?? tier;
+    return { model: MODEL_MAP[tier] ?? tier };
+  }
+
+  /**
+   * True when a provider refused the requested model itself (an unknown ID, or a
+   * model it does not serve, such as one with no endpoint in a data region), as
+   * opposed to a failure of the request.
+   */
+  private static isModelRefusal(err: unknown): boolean {
+    if (!(err instanceof ProviderHttpError)) return false;
+    if (err.status === 404) return true;
+    return err.status === 400 && /not a valid model|no endpoints found/i.test(err.message);
   }
 
   // ---- Inference dispatch -------------------------------------------------------
@@ -1145,7 +1189,7 @@ export class FlowRunner {
       signal,
     });
     if (!resp.ok)
-      throw new Error(`Anthropic API ${resp.status}: ${await resp.text()}`);
+      throw new ProviderHttpError(resp.status, `Anthropic API ${resp.status}: ${await resp.text()}`);
     const data = (await resp.json()) as {
       content: Array<{ type: string; text: string }>;
     };
@@ -1202,10 +1246,10 @@ export class FlowRunner {
     if (resp.status === 400 && responseSchema) {
       const detail = await resp.text();
       if (/response_format|json_schema|structured|schema/i.test(detail)) resp = await send(false);
-      else throw new Error(`${provider} API 400: ${detail}`);
+      else throw new ProviderHttpError(400, `${provider} API 400: ${detail}`);
     }
     if (!resp.ok)
-      throw new Error(`${provider} API ${resp.status}: ${await resp.text()}`);
+      throw new ProviderHttpError(resp.status, `${provider} API ${resp.status}: ${await resp.text()}`);
     const data = (await resp.json()) as {
       choices: Array<{ message: { content: string } }>;
     };
