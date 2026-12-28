@@ -211,6 +211,37 @@ describe("exec step: the process group", () => {
     assert.equal(result.status, "failed");
     assert.match(result.error ?? "", /exec "here" failed/);
   });
+
+  it("fails the step when its command resolves to nothing", async () => {
+    const runner = new FlowRunner(cfg);
+    const flow: FlowDefinition = { flow: "exec-empty", nodes: [{ name: "none", do: "exec", command: "{{ inputs.cmd }}" }] };
+    const result = await runner.run(flow, { cmd: "" }, "exec-empty");
+    assert.equal(result.status, "failed");
+    assert.match(result.error ?? "", /exec "none" failed: the command is empty/);
+  });
+});
+
+describe("exec step: the Linux OOM killer", { skip: process.platform !== "linux" && "Linux only" }, () => {
+  it("marks the command and what it starts as the first to kill, and leaves this process alone", async () => {
+    const own = fs.readFileSync("/proc/self/oom_score_adj", "utf8");
+    const runner = new FlowRunner(cfg);
+    const flow: FlowDefinition = {
+      flow: "exec-oom",
+      nodes: [
+        {
+          name: "score",
+          do: "exec",
+          command: "cat /proc/$$/oom_score_adj; (cat /proc/self/oom_score_adj); echo \"$0 $#\"; echo oops >&2; exit 3",
+          output: "score",
+        },
+      ],
+    };
+    const result = await runner.run(flow, {}, "exec-oom");
+    assert.equal(result.status, "completed", result.error);
+    // The command runs as it did without the mark: same $0, no arguments, its own stderr and exit code.
+    assert.deepEqual(result.state.score, { stdout: "1000\n1000\n/bin/sh 0", stderr: "oops", exitCode: 3 });
+    assert.equal(fs.readFileSync("/proc/self/oom_score_adj", "utf8"), own);
+  });
 });
 
 describe("an agent step's attempt timeout", () => {

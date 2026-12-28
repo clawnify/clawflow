@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
+import type { SpawnOptions } from "child_process";
 
 import {
   FlowDefinition,
@@ -61,6 +62,15 @@ const BUILTIN_PROVIDERS: Record<string, ProviderSpec> = {
   anthropic: { baseUrl: "https://api.anthropic.com", api: "anthropic-messages", apiKeyEnv: "ANTHROPIC_API_KEY" },
   openai: { baseUrl: "https://api.openai.com", api: "openai-completions", apiKeyEnv: "OPENAI_API_KEY" },
 };
+
+// ---- Exec steps and the Linux OOM killer ----------------------------------------
+// When memory runs out, the kernel should kill an exec step's command, not the
+// process running the flow. The shell marks itself before it runs the command:
+// marked from here after the spawn, it could already have started the command
+// unmarked. Raising the score needs no privilege, and what the command starts
+// inherits it. `2>/dev/null` comes first so that a failed write stays out of the
+// step's stderr. The command is $0, so it reaches its shell unchanged.
+const OOM_FIRST_SHELL = 'echo 1000 2>/dev/null >/proc/self/oom_score_adj; exec /bin/sh -c "$0"';
 
 /** A provider spec with its API key resolved, ready to call. */
 interface ResolvedProvider {
@@ -2067,6 +2077,7 @@ export class FlowRunner {
 
     // command/cwd templates already interpolated by resolveNodeFields
     const command = node.command;
+    if (!command) throw new Error(`exec "${node.name}" failed: the command is empty`);
     const cwd = node.cwd ?? undefined;
     const timeoutMs = node.timeout ? parseDuration(node.timeout) : (this.cfg.maxNodeDurationMs ?? 30_000);
     const maxBuffer = 10 * 1024 * 1024; // 10MB
@@ -2078,7 +2089,10 @@ export class FlowRunner {
     // a command rather than replacing itself with it.
     const ownGroup = process.platform !== "win32";
     return new Promise((resolve, reject) => {
-      const child = spawn(command, { shell: true, cwd, detached: ownGroup, stdio: ["ignore", "pipe", "pipe"] });
+      const options: SpawnOptions = { cwd, detached: ownGroup, stdio: ["ignore", "pipe", "pipe"] };
+      const child = process.platform === "linux"
+        ? spawn("/bin/sh", ["-c", OOM_FIRST_SHELL, command], options)
+        : spawn(command, { ...options, shell: true });
       const out: Buffer[] = [];
       const err: Buffer[] = [];
       let size = 0;
